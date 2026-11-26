@@ -1,11 +1,11 @@
 /* Cronograma do Lastro. Uma página só: o que existe nas pastas do OneDrive (lista mandada pelo computador
-   do Matheus) e os dias em que cada peça vai sair (guardados no Firebase, vistos por todas ao mesmo tempo).
-   No computador (localhost ou arquivo) roda em modo de teste: nada vai para o banco, os dias ficam só no navegador. */
+   do Matheus), os dias em que cada peça vai sair e os compromissos do clube (guardados no Firebase, vistos por
+   todas ao mesmo tempo). No computador (localhost ou arquivo) roda em modo de teste: nada vai para o banco. */
 (() => {
 "use strict";
 
-// Tema e sugestão de cada dia da semana (0 = domingo). Fonte: a tabela "Cronograma do Instagram".
-const TEMAS = [
+// Plano padrão de cada dia da semana (0 = domingo). Cada dia pode ser mudado no site (fica em planoItens/_modelo).
+const PADRAO = [
   { cor: "#2F5D50", tema: "Humor para o público geral", sug: ["Reel gravado: “Trend da terapia”", "Stories: bastidores da semana"] },
   { cor: "#6E1E2B", tema: "Prática clínica", sug: ["Reel animado: “O que você faria?”", "Stories: intervisão (foto, reflexões e link)"] },
   { cor: "#1E3F4F", tema: "Ciência e PBE", sug: ["Reel animado: “Parabéns, você descobriu o X”", "Feed: carrossel do básico da PBE", "Stories: grupo de estudo"] },
@@ -14,69 +14,95 @@ const TEMAS = [
   { cor: "#8A6416", tema: "Saúde mental para todos", sug: ["Reel animado: “Parabéns, você descobriu o X”", "Stories: agenda da próxima semana"] },
   { cor: "#2F5D50", tema: "Humor para o público geral", sug: ["Reel gravado: “Esquete de comédia”", "Stories: enquete ou quiz"] }
 ];
+const PALETA = [["#6E1E2B", "vinho"], ["#1E3F4F", "petróleo"], ["#A9502E", "terracota"], ["#4B2A4F", "ameixa"], ["#8A6416", "ouro"], ["#2F5D50", "verde"]];
 const DSEM = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
+const TODO = ["todo domingo", "toda segunda", "toda terça", "toda quarta", "toda quinta", "toda sexta", "todo sábado"];
 const DCUR = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const SITS = [
-  { k: "Aprovados para Postar", rot: "Prontos", curto: "Pronto para postar", cls: "s-pronto" },
+  { k: "Aprovados para Postar", rot: "Prontos", curto: "Pronto", cls: "s-pronto" },
   { k: "Em Construção", rot: "Em construção", curto: "Em construção", cls: "s-obra" },
-  { k: "Ideias", rot: "Só roteiro", curto: "Só roteiro", cls: "s-ideia" }
+  { k: "Ideias", rot: "Só roteiro", curto: "Só roteiro", cls: "s-ideia" },
+  { k: "Postados", rot: "Postados", curto: "Postado", cls: "s-postado" }
 ];
 const TIPO1 = { Reels: "Reel", "Carrosséis": "Carrossel", Stories: "Stories" };
 const TIPOS_LIVRES = ["Reel", "Carrossel", "Post", "Stories", "Outro"];
 
 const TESTE = location.protocol === "file:" || /^(localhost|127\.0\.0\.1)$/.test(location.hostname) || /[?&]teste\b/.test(location.search);
 const app = document.getElementById("app"), dlg = document.getElementById("dlg");
-const S = { pecas: [], itens: [], lidoEm: 0, pronto: false, vista: "semana", ref: hojeIso(), sit: SITS[0].k, tipo: "", busca: "", aba: "crono", user: null };
+const S = { pecas: [], itens: [], modelo: {}, lidoEm: 0, pronto: false, vista: "semana", ref: hojeIso(), sit: SITS[0].k, tipo: "", busca: "",
+  aba: "crono", filtro: "tudo", plano: true, user: null, novo: "" };
+try { Object.assign(S, JSON.parse(localStorage.getItem("lastro-crono-ui") || "{}")); } catch (e) {}
+const guardarUi = () => localStorage.setItem("lastro-crono-ui", JSON.stringify({ vista: S.vista, filtro: S.filtro, plano: S.plano }));
 
-/* ---------- datas ---------- */
+/* ---------- datas e texto ---------- */
 function iso(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
 function deIso(s) { const [a, m, d] = s.split("-").map(Number); return new Date(a, m - 1, d); }
 function hojeIso() { return iso(new Date()); }
 function soma(s, n) { const d = deIso(s); d.setDate(d.getDate() + n); return iso(d); }
 function domingoDe(s) { return soma(s, -deIso(s).getDay()); }
 function diaMes(s) { const d = deIso(s); return String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0"); }
-function porExtenso(s) { const d = deIso(s); return DCUR[d.getDay()] + " " + diaMes(s); }
+function porExtenso(s) { return DCUR[deIso(s).getDay()] + " " + diaMes(s); }
+function horaCurta(h) { if (!h) return ""; const [a, b] = h.split(":"); return Number(a) + "h" + (b && b !== "00" ? b : ""); }
 function esc(t) { return String(t == null ? "" : t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 function novoId() { return "i" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
 /* ---------- leitura do estado ---------- */
 const peca = id => S.pecas.find(p => p.id === id);
 const itemDaPeca = id => S.itens.find(i => i.peca === id);
+function temaDe(k) {
+  const m = S.modelo && S.modelo["d" + k], p = PADRAO[k];
+  return m ? { cor: m.cor || p.cor, tema: m.tema || p.tema, sug: String(m.sug || "").split("\n").map(s => s.trim()).filter(Boolean), mudou: true } : p;
+}
 function sitDe(p) {
   if (!p) return { curto: "Pasta não encontrada", cls: "s-ideia" };
-  if (p.sit === "Postados") return { curto: "Postado" + (p.data ? " em " + diaMes(p.data) : ""), cls: "s-postado" };
   return SITS.find(s => s.k === p.sit) || SITS[2];
 }
 function falta(p) {
-  if (!p || p.sit === "Postados") return "";
+  if (!p) return "";
+  if (p.sit === "Postados") return p.data ? "Saiu em " + diaMes(p.data) + "." : "";
   const f = [];
   if (p.tipo === "Reels") { if (!p.video) f.push("vídeo"); if (!p.capa) f.push("capa"); }
   else if (!p.artes) f.push("arte");
   if (p.tipo !== "Stories" && !p.legenda) f.push("legenda");
   return f.length ? "Falta " + f.join(", ").replace(/, ([^,]*)$/, " e $1") + "." : "Tem tudo na pasta.";
 }
-/* O que aparece em cada dia: os itens marcados e, sem repetir, o que já foi postado naquele dia. */
+const ocorre = (it, d) => it.data === d || (it.repete && d > it.data && deIso(d).getDay() === deIso(it.data).getDay());
+/* O que aparece num dia: compromissos, o que já foi postado naquele dia e as peças marcadas. */
 function doDia(d) {
-  const marc = S.itens.filter(i => i.data === d).sort((a, b) => (a.em || 0) - (b.em || 0));
-  const post = S.pecas.filter(p => p.sit === "Postados" && p.data === d && !itemDaPeca(p.id)).map(p => ({ id: "", peca: p.id, data: d, fixo: true }));
-  return post.concat(marc);
+  const out = [];
+  if (S.filtro !== "posts") out.push(...S.itens.filter(i => i.cat === "comp" && ocorre(i, d)).sort((a, b) => (a.hora || "99").localeCompare(b.hora || "99")));
+  if (S.filtro !== "comp") {
+    out.push(...S.pecas.filter(p => p.sit === "Postados" && p.data === d && !itemDaPeca(p.id)).map(p => ({ id: "", peca: p.id, data: d, fixo: true })));
+    out.push(...S.itens.filter(i => i.cat !== "comp" && i.data === d).sort((a, b) => (a.em || 0) - (b.em || 0)));
+  }
+  return out;
 }
 
 /* ---------- gravação (teste no navegador, ou Firebase) ---------- */
 let B;
+function b64Blob(partes, mime) {
+  const bytes = partes.map(s => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; });
+  return URL.createObjectURL(new Blob(bytes, { type: mime }));
+}
+function montarPrevia(p, docs) {
+  if (p.pvT === "video") return { video: b64Blob(docs.map(d => d.dados), "video/mp4") };
+  return { imgs: docs.flatMap(d => d.imgs || []) };
+}
 function local() {
-  const K = "lastro-crono-itens";
+  const K = "lastro-crono-itens", KM = "lastro-crono-modelo";
   const guardar = () => localStorage.setItem(K, JSON.stringify(S.itens));
   return {
     async iniciar() {
-      try { S.itens = JSON.parse(localStorage.getItem(K) || "[]"); } catch (e) { S.itens = []; }
+      try { S.itens = JSON.parse(localStorage.getItem(K) || "[]"); S.modelo = JSON.parse(localStorage.getItem(KM) || "{}"); } catch (e) { S.itens = []; }
       await new Promise(ok => { const s = document.createElement("script"); s.src = "pastas-teste.js"; s.onload = s.onerror = ok; document.head.appendChild(s); });
       const t = window.PASTAS_TESTE || { pecas: [], em: 0 };
       S.pecas = t.pecas; S.lidoEm = t.em; S.pronto = true; S.user = { nome: "Teste" }; desenhar();
     },
     salvar(it) { const k = S.itens.findIndex(i => i.id === it.id); if (k < 0) S.itens.push(it); else S.itens[k] = it; guardar(); desenhar(); },
-    apagar(id) { S.itens = S.itens.filter(i => i.id !== id); guardar(); desenhar(); }
+    apagar(id) { S.itens = S.itens.filter(i => i.id !== id); guardar(); desenhar(); },
+    salvarModelo(m) { S.modelo = m; localStorage.setItem(KM, JSON.stringify(m)); desenhar(); },
+    async previa(p) { const docs = []; for (let k = 0; k < p.pvN; k++) docs.push(await (await fetch(`previas-teste/p-${p.id}-${k}.json`)).json()); return montarPrevia(p, docs); }
   };
 }
 function nuvem() {
@@ -94,8 +120,12 @@ function nuvem() {
   function assinar() {
     db.collection("planoPastas").doc("atual").onSnapshot(s => { const d = s.exists ? s.data() : null; S.pecas = d ? d.pecas || [] : []; S.lidoEm = d ? d.em || 0 : 0; S.pronto = true; desenhar(); },
       () => { S.pronto = true; desenhar(); });
-    db.collection("planoItens").onSnapshot(s => { S.itens = s.docs.map(d => d.data()); desenhar(); }, () => telaCodigo("Sem acesso ao banco. Confira o código."));
+    db.collection("planoItens").onSnapshot(s => {
+      const todos = s.docs.map(d => d.data());
+      S.modelo = todos.find(d => d.id === "_modelo") || {}; S.itens = todos.filter(d => d.id !== "_modelo"); desenhar();
+    }, () => telaCodigo("Sem acesso ao banco. Confira o código."));
   }
+  const falhou = () => alert("Não consegui salvar. Confira a internet e tente de novo.");
   return {
     async iniciar() {
       try { for (const f of ["app", "auth", "firestore"]) await carregar(`https://www.gstatic.com/firebasejs/10.12.2/firebase-${f}-compat.js`); }
@@ -117,42 +147,55 @@ function nuvem() {
       db.collection("planoAcessos").doc(S.user.uid).set({ codigo: c, email: S.user.email || "", nome: S.user.nome, em: Date.now() })
         .then(assinar).catch(() => telaCodigo("Código errado. Confira com o Matheus."));
     },
-    salvar(it) { db.collection("planoItens").doc(it.id).set(it).catch(() => alert("Não consegui salvar. Confira a internet.")); },
-    apagar(id) { db.collection("planoItens").doc(id).delete().catch(() => alert("Não consegui tirar. Confira a internet.")); }
+    salvar(it) { db.collection("planoItens").doc(it.id).set(it).catch(falhou); },
+    apagar(id) { db.collection("planoItens").doc(id).delete().catch(falhou); },
+    salvarModelo(m) { db.collection("planoItens").doc("_modelo").set({ ...m, id: "_modelo" }).catch(falhou); },
+    async previa(p) {
+      const docs = await Promise.all(Array.from({ length: p.pvN }, (_, k) => db.collection("planoPastas").doc(`p-${p.id}-${k}`).get()));
+      if (docs.some(d => !d.exists)) throw new Error("falta parte");
+      return montarPrevia(p, docs.map(d => d.data()));
+    }
   };
 }
 
 /* ---------- ações ---------- */
+function gravar(it) { S.novo = it.id; if (it.cat !== "comp" && S.filtro === "comp") S.filtro = "tudo"; if (it.cat === "comp" && S.filtro === "posts") S.filtro = "tudo"; B.salvar(it); }
 function marcarPeca(id, dia, nota) {
   const velho = itemDaPeca(id), p = peca(id);
-  B.salvar({ id: velho ? velho.id : novoId(), peca: id, titulo: p ? p.nome : (velho ? velho.titulo : ""), tipo: p ? TIPO1[p.tipo] : (velho ? velho.tipo : ""),
+  gravar({ id: velho ? velho.id : novoId(), cat: "post", peca: id, titulo: p ? p.nome : (velho ? velho.titulo : ""), tipo: p ? TIPO1[p.tipo] : (velho ? velho.tipo : ""),
     data: dia, nota: nota != null ? nota : (velho ? velho.nota || "" : ""), em: velho ? velho.em : Date.now(), por: S.user.nome });
 }
-function moverItem(id, dia) { const it = S.itens.find(i => i.id === id); if (it && it.data !== dia) B.salvar({ ...it, data: dia, por: S.user.nome }); }
 function soltar(carga, dia) {
   const [tipo, id] = carga.split(":");
   if (!dia) { if (tipo === "item") B.apagar(id); return; }
-  if (tipo === "peca") marcarPeca(id, dia); else if (tipo === "item") moverItem(id, dia);
+  if (tipo === "peca") return marcarPeca(id, dia);
+  const it = S.itens.find(i => i.id === id); if (it && it.data !== dia) gravar({ ...it, data: dia, por: S.user.nome });
 }
 
 /* ---------- desenho ---------- */
 function cartao(it) {
-  const p = it.peca ? peca(it.peca) : null, st = it.peca ? sitDe(p) : { curto: it.tipo || "Anotação", cls: "s-ideia" };
-  const nome = p ? p.nome : it.titulo, tipo = p ? TIPO1[p.tipo] : it.tipo;
+  const novo = it.id && it.id === S.novo ? " novo" : "";
+  if (it.cat === "comp") {
+    return `<button class="item comp${novo}" data-a="item" data-id="${esc(it.id)}" draggable="true" data-arr="item:${esc(it.id)}">
+      <b>${it.hora ? `<span class="hora">${horaCurta(it.hora)}</span> ` : ""}${esc(it.titulo)}</b><small>Compromisso${it.repete ? ", toda semana" : ""}</small>${it.nota ? `<em>${esc(it.nota)}</em>` : ""}</button>`;
+  }
+  const p = it.peca ? peca(it.peca) : null, st = it.peca ? sitDe(p) : { curto: "anotação", cls: "s-nota" };
+  const nome = p ? p.nome : it.titulo, tipo = p ? TIPO1[p.tipo] : it.tipo, postado = p && p.sit === "Postados";
   const arr = it.fixo ? "" : ` draggable="true" data-arr="item:${esc(it.id)}"`;
   const abre = it.fixo ? `data-a="peca" data-id="${esc(it.peca)}"` : `data-a="item" data-id="${esc(it.id)}"`;
-  return `<button class="item ${st.cls}" ${abre}${arr}><b>${esc(nome)}</b><small>${esc(it.peca ? tipo + ", " + st.curto.toLowerCase() : st.curto)}</small>${it.nota ? `<em>${esc(it.nota)}</em>` : ""}</button>`;
+  return `<button class="item ${st.cls}${novo}" ${abre}${arr}><b>${postado ? `<span class="ok" title="Postado">✓</span> ` : ""}${esc(nome)}</b>
+    <small><i class="pt"></i>${esc((tipo ? tipo + ", " : "") + st.curto.toLowerCase())}</small>${it.nota ? `<em>${esc(it.nota)}</em>` : ""}</button>`;
 }
 function semana() {
   const ini = domingoDe(S.ref), hoje = hojeIso();
   let h = `<div class="semana">`;
   for (let k = 0; k < 7; k++) {
-    const d = soma(ini, k), t = TEMAS[k];
+    const d = soma(ini, k), t = temaDe(k), itens = doDia(d);
     h += `<section class="dia${d === hoje ? " hoje" : ""}" style="--k:${t.cor}" data-dia="${d}">
-      <div class="cab">${DSEM[k]} <span>${diaMes(d)}${d === hoje ? ", hoje" : ""}</span></div>
-      <p class="tema">${esc(t.tema)}</p>
-      <div class="sug">${t.sug.map(s => `<p>${esc(s)}</p>`).join("")}</div>
-      <div class="lista">${doDia(d).map(cartao).join("")}<button class="mais" data-a="anotar" data-dia="${d}">Anotar algo neste dia</button></div>
+      <header class="cab"><span class="nome">${DSEM[k]}</span><span class="num">${diaMes(d)}${d === hoje ? ", hoje" : ""}</span>
+        <button class="add" data-a="anotar" data-dia="${d}" aria-label="Anotar algo em ${porExtenso(d)}" title="Anotar post ou compromisso">+</button></header>
+      ${S.plano ? `<button class="plano" data-a="modelo" data-k="${k}" title="Mudar o plano de ${TODO[k]}"><b>${esc(t.tema)}</b>${t.sug.map(s => `<span>${esc(s)}</span>`).join("")}</button>` : ""}
+      <div class="lista">${itens.map(cartao).join("") || `<p class="oco">Arraste uma peça para cá</p>`}</div>
     </section>`;
   }
   return h + `</div>`;
@@ -160,40 +203,42 @@ function semana() {
 function mes() {
   const r = deIso(S.ref), m = r.getMonth(), ini = domingoDe(iso(new Date(r.getFullYear(), m, 1))), hoje = hojeIso();
   const fim = new Date(r.getFullYear(), m + 1, 0), linhas = Math.ceil((new Date(r.getFullYear(), m, 1).getDay() + fim.getDate()) / 7);
-  let h = `<div class="mes">` + DSEM.map(n => `<div class="dsem">${n.slice(0, 3)}</div>`).join("");
+  let h = `<div class="mes">` + DSEM.map(n => `<div class="dsem">${n}</div>`).join("");
   for (let k = 0; k < linhas * 7; k++) {
     const d = soma(ini, k), dt = deIso(d), fora = dt.getMonth() !== m;
-    h += `<div class="cel${fora ? " fora" : ""}${d === hoje ? " hoje" : ""}" style="--k:${TEMAS[dt.getDay()].cor}" data-dia="${d}">
-      <button class="n" data-a="irsemana" data-dia="${d}" aria-label="Abrir a semana de ${porExtenso(d)}">${dt.getDate()}</button>
+    h += `<div class="cel${fora ? " fora" : ""}${d === hoje ? " hoje" : ""}" style="--k:${temaDe(dt.getDay()).cor}" data-dia="${d}">
+      <button class="n" data-a="irsemana" data-dia="${d}" aria-label="Abrir a semana de ${porExtenso(d)}"><span>${dt.getDate()}</span></button>
       <div class="lista">${doDia(d).map(cartao).join("")}</div></div>`;
   }
-  h += `</div><div class="legenda">` + [1, 2, 3, 4, 5, 6].map(k => `<span style="--k:${TEMAS[k].cor}"><i></i>${esc(TEMAS[k].tema)}${k === 6 ? " (sábado e domingo)" : ""}</span>`).join("") + `</div>`;
-  return h;
+  const vistos = new Set(), leg = [];
+  for (const k of [1, 2, 3, 4, 5, 6, 0]) { const t = temaDe(k), ch = t.cor + t.tema; if (!vistos.has(ch)) { vistos.add(ch); leg.push(t); } }
+  return h + `</div><div class="legenda">` + leg.map(t => `<span style="--k:${t.cor}"><i></i>${esc(t.tema)}</span>`).join("") + `</div>`;
 }
 function acervo() {
   const q = S.busca.trim().toLowerCase();
   const conta = k => S.pecas.filter(p => p.sit === k).length;
   let lista = S.pecas.filter(p => p.sit === S.sit && (!S.tipo || p.tipo === S.tipo) && (!q || p.nome.toLowerCase().includes(q)));
-  lista.sort((a, b) => (itemDaPeca(a.id) ? 1 : 0) - (itemDaPeca(b.id) ? 1 : 0) || a.nome.localeCompare(b.nome, "pt"));
+  if (S.sit === "Postados") lista.sort((a, b) => (b.data || "").localeCompare(a.data || ""));
+  else lista.sort((a, b) => (itemDaPeca(a.id) ? 1 : 0) - (itemDaPeca(b.id) ? 1 : 0) || a.nome.localeCompare(b.nome, "pt"));
   const linhas = lista.map(p => {
-    const it = itemDaPeca(p.id);
-    return `<button class="peca${it ? " marcada" : ""}" draggable="true" data-arr="peca:${esc(p.id)}" data-a="peca" data-id="${esc(p.id)}">
+    const it = itemDaPeca(p.id), post = p.sit === "Postados";
+    return `<button class="peca${it ? " marcada" : ""}"${post ? "" : ` draggable="true" data-arr="peca:${esc(p.id)}"`} data-a="peca" data-id="${esc(p.id)}">
       ${p.mini ? `<img class="mini" src="${p.mini}" alt="">` : `<span class="mini">${esc(TIPO1[p.tipo].slice(0, 1))}</span>`}
-      <span><b>${esc(p.nome)}</b><small>${it ? "Marcado para " + porExtenso(it.data) : esc(TIPO1[p.tipo]) + ". " + esc(falta(p))}</small></span></button>`;
+      <span><b>${post ? `<span class="ok">✓</span> ` : ""}${esc(p.nome)}</b><small>${it && !post ? "Marcado para " + porExtenso(it.data) : esc(TIPO1[p.tipo]) + ". " + esc(falta(p))}</small></span></button>`;
   }).join("");
   return `<aside class="acervo" data-solta="acervo">
     <h2>O que temos</h2>
-    <div class="filtros">${SITS.map(s => `<button data-a="sit" data-v="${esc(s.k)}" aria-pressed="${S.sit === s.k}">${s.rot} (${conta(s.k)})</button>`).join("")}</div>
-    <div class="filtros">${["", "Reels", "Carrosséis", "Stories"].map(t => `<button data-a="tipo" data-v="${esc(t)}" aria-pressed="${S.tipo === t}">${t || "Tudo"}</button>`).join("")}</div>
+    <div class="filtros">${SITS.map(s => `<button data-a="sit" data-v="${esc(s.k)}" aria-pressed="${S.sit === s.k}">${s.rot} <span>${conta(s.k)}</span></button>`).join("")}</div>
+    <div class="filtros tipos">${["", "Reels", "Carrosséis", "Stories"].map(t => `<button data-a="tipo" data-v="${esc(t)}" aria-pressed="${S.tipo === t}">${t || "Tudo"}</button>`).join("")}</div>
     <input class="busca" type="search" placeholder="Procurar pelo nome…" value="${esc(S.busca)}" aria-label="Procurar peça pelo nome">
     <div id="pecas">${linhas || `<p class="vazio">${S.pecas.length ? "Nenhuma peça aqui com esse filtro." : "A lista das pastas ainda não chegou. Ela vem do computador do Matheus."}</p>`}</div>
   </aside>`;
 }
 function avisoPastas() {
-  if (!S.lidoEm) return `<p class="aviso ruim">A lista das pastas ainda não foi enviada pelo computador do Matheus.</p>`;
+  if (!S.lidoEm) return `<span class="aviso ruim">A lista das pastas ainda não foi enviada pelo computador do Matheus.</span>`;
   const d = new Date(S.lidoEm), velho = Date.now() - S.lidoEm > 26 * 3600e3;
   const quando = (iso(d) === hojeIso() ? "hoje" : "em " + diaMes(iso(d))) + " às " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
-  return `<p class="aviso${velho ? " ruim" : ""}">Pastas do OneDrive lidas ${quando}${velho ? ". O computador do Matheus está desligado ou sem internet." : "."}${TESTE ? " Modo de teste: o que você marcar fica só neste navegador." : ""}</p>`;
+  return `<span class="aviso${velho ? " ruim" : ""}">Pastas conferidas ${quando}${velho ? ". O computador do Matheus está desligado ou sem internet." : "."}${TESTE ? " Modo de teste." : ""}</span>`;
 }
 function periodo() {
   const r = deIso(S.ref);
@@ -201,58 +246,103 @@ function periodo() {
   const a = deIso(domingoDe(S.ref)), b = deIso(soma(domingoDe(S.ref), 6));
   return a.getDate() + (a.getMonth() !== b.getMonth() ? " de " + MESES[a.getMonth()] : "") + " a " + b.getDate() + " de " + MESES[b.getMonth()];
 }
+const seg = (a, atual, ops) => ops.map(([v, r]) => `<button data-a="${a}" data-v="${v}" aria-pressed="${atual === v}">${r}</button>`).join("");
 function desenhar() {
   if (!S.pronto) return;
   const rolo = (document.querySelector(".acervo") || {}).scrollTop || 0, foco = document.activeElement && document.activeElement.classList.contains("busca");
   document.body.dataset.aba = S.aba;
   app.innerHTML = `<header class="topo">
-      <img src="lastro-icone.svg" alt=""><h1 translate="no">Cronograma do Lastro</h1>
-      <div class="abas"><button data-a="aba" data-v="crono" aria-pressed="${S.aba === "crono"}">Cronograma</button><button data-a="aba" data-v="acervo" aria-pressed="${S.aba === "acervo"}">O que temos</button></div>
-      <div class="troca"><button data-a="vista" data-v="semana" aria-pressed="${S.vista === "semana"}">Semana</button><button data-a="vista" data-v="mes" aria-pressed="${S.vista === "mes"}">Mês</button></div>
-      <div class="nav"><button data-a="volta" aria-label="Anterior">‹</button><button class="hoje" data-a="hoje">Hoje</button><button data-a="vai" aria-label="Próximo">›</button></div>
-      <span class="periodo">${periodo()}</span>
-      ${avisoPastas()}
+      <div class="marca"><img src="lastro-icone.svg" alt=""><h1 translate="no">Cronograma do Lastro</h1></div>
+      <div class="abas">${seg("aba", S.aba, [["crono", "Cronograma"], ["acervo", "O que temos"]])}</div>
+      <div class="troca" role="group" aria-label="O que mostrar">${seg("filtro", S.filtro, [["tudo", "Posts e compromissos"], ["posts", "Só posts"], ["comp", "Só compromissos"]])}</div>
+      <div class="direita">
+        <div class="troca">${seg("vista", S.vista, [["semana", "Semana"], ["mes", "Mês"]])}</div>
+        <div class="nav"><button data-a="volta" aria-label="Anterior">‹</button><button class="hoje" data-a="hoje">Hoje</button><button data-a="vai" aria-label="Próximo">›</button></div>
+        <span class="periodo">${periodo()}</span>
+      </div>
+      <div class="linha2">${avisoPastas()}${S.vista === "semana" ? `<button class="liga" data-a="plano" aria-pressed="${S.plano}">${S.plano ? "Esconder" : "Mostrar"} o plano de cada dia</button>` : ""}</div>
     </header>
     <div class="corpo">${acervo()}<main class="quadro">${S.vista === "mes" ? mes() : semana()}</main></div>`;
   const ac = document.querySelector(".acervo"); if (ac) ac.scrollTop = rolo;
   if (foco) { const b = document.querySelector(".busca"); b.focus(); b.setSelectionRange(b.value.length, b.value.length); }
+  S.novo = "";
 }
 
-/* ---------- janela de uma peça, de um item ou de uma anotação ---------- */
+/* ---------- janelas ---------- */
+let blobAberto = "";
+function mostrar(html) { soltarBlob(); if (dlg.open) dlg.close(); dlg.innerHTML = html; dlg.showModal(); }
+const campoDia = (dia, nota) => `<label>Dia<input type="date" name="data" required value="${dia}"></label>
+  <label>Anotação (opcional)<input name="nota" maxlength="140" value="${esc(nota || "")}" placeholder="Ex.: postar às 18h"></label>`;
 function abrir(o) {   // o = { peca } | { item } | { dia } (anotação nova)
   const it = o.item ? S.itens.find(i => i.id === o.item) : (o.peca ? itemDaPeca(o.peca) : null);
   const p = o.peca ? peca(o.peca) : (it && it.peca ? peca(it.peca) : null);
   const livre = !p && !(it && it.peca);
-  const st = p ? sitDe(p) : null, postado = p && p.sit === "Postados";
   const dia = it ? it.data : (o.dia || (S.vista === "semana" ? domingoDe(S.ref) : hojeIso()));
-  let h = `<form class="jan ${st ? st.cls : ""}" method="dialog" data-f="janela" data-item="${esc(it ? it.id : "")}" data-peca="${esc(p ? p.id : (it ? it.peca || "" : ""))}">`;
+  const acoes = (salvar) => `<div class="acoes">${salvar ? `<button class="botao forte" value="salvar">${salvar}</button>` : ""}
+      ${it ? `<button class="botao" value="tirar" formnovalidate>Tirar do cronograma</button>` : ""}<button class="botao" value="fechar" formnovalidate>Fechar</button></div>`;
   if (livre) {
-    h += `<h2>${it ? "Anotação" : "Anotar algo neste dia"}</h2>
-      <label>O que é<input name="titulo" required maxlength="120" value="${esc(it ? it.titulo : "")}" placeholder="Ex.: caixinha de perguntas"></label>
-      <label>Tipo<select name="tipo">${TIPOS_LIVRES.map(t => `<option${it && it.tipo === t ? " selected" : ""}>${t}</option>`).join("")}</select></label>`;
-  } else {
-    h += `<div>${p && p.mini ? `<img class="capa-g" src="${p.mini}" alt="">` : ""}<h2>${esc(p ? p.nome : it.titulo)}</h2>
-      <p class="sit">${esc(p ? TIPO1[p.tipo] + ", " + st.curto.toLowerCase() : "A pasta desta peça não foi encontrada")}</p>
-      <p>${esc(p ? falta(p) : "Ela pode ter mudado de nome no OneDrive.")}</p>
-      ${p ? `<p class="onde">Pasta: 2 - Posts › Instagram › ${esc(p.sit)} › ${esc(p.tipo)} › ${esc((p.data ? p.data + " " : "") + p.nome)}</p>` : ""}</div>`;
+    const comp = it ? it.cat === "comp" : false;
+    return mostrar(`<form class="jan" method="dialog" data-f="livre" data-item="${esc(it ? it.id : "")}" data-kind="${comp ? "comp" : "post"}">
+      <h2>${it ? (comp ? "Compromisso" : "Anotação de post") : "Anotar em " + porExtenso(dia)}</h2>
+      <label>O que é<select name="kind"><option value="post"${comp ? "" : " selected"}>Anotação de post</option><option value="comp"${comp ? " selected" : ""}>Compromisso do clube</option></select></label>
+      <label>Nome<input name="titulo" required maxlength="120" value="${esc(it ? it.titulo : "")}" placeholder="Ex.: caixinha de perguntas, intervisão"></label>
+      <label class="so-post">Tipo<select name="tipo">${TIPOS_LIVRES.map(t => `<option${it && it.tipo === t ? " selected" : ""}>${t}</option>`).join("")}</select></label>
+      <label class="so-comp">Horário (opcional)<input type="time" name="hora" value="${esc(it ? it.hora || "" : "")}"></label>
+      <label class="so-comp marca-linha"><input type="checkbox" name="repete"${it && it.repete ? " checked" : ""}> Repete toda semana, a partir deste dia</label>
+      ${campoDia(dia, it && it.nota)}${acoes(it ? "Salvar" : "Pôr no cronograma")}</form>`);
   }
-  if (!postado) h += `<label>Dia de postar<input type="date" name="data" required value="${dia}"></label>
-      <label>Anotação (opcional)<input name="nota" maxlength="140" value="${esc(it ? it.nota || "" : "")}" placeholder="Ex.: postar às 18h"></label>`;
-  h += `<div class="acoes">${postado ? "" : `<button class="botao forte" value="salvar">${it ? "Salvar" : "Pôr no cronograma"}</button>`}
-      ${it ? `<button class="botao" value="tirar" formnovalidate>Tirar do cronograma</button>` : ""}
-      <button class="botao" value="fechar" formnovalidate>Fechar</button></div></form>`;
-  dlg.innerHTML = h; dlg.showModal();
+  const st = sitDe(p), postado = p && p.sit === "Postados";
+  const ver = p && p.pvN ? `<div class="previa"><button type="button" class="botao" data-p="${esc(p.id)}">${p.pvT === "video" ? "Ver o vídeo aqui" : "Ver as artes aqui"}</button></div>` : "";
+  mostrar(`<form class="jan ${st.cls}" method="dialog" data-f="peca" data-item="${esc(it ? it.id : "")}" data-peca="${esc(p ? p.id : it.peca)}">
+    <div class="cabj">${p && p.mini ? `<img class="capa-g" src="${p.mini}" alt="">` : ""}<div><h2>${esc(p ? p.nome : it.titulo)}</h2>
+      <p class="sit"><i class="pt"></i>${esc(p ? TIPO1[p.tipo] + ", " + st.curto.toLowerCase() : "A pasta desta peça não foi encontrada")}</p>
+      <p>${esc(p ? falta(p) : "Ela pode ter mudado de nome no OneDrive.")}</p></div></div>
+    ${ver}
+    ${p ? `<p class="onde">Pasta: 2 - Posts › Instagram › ${esc(p.sit)} › ${esc(p.tipo)} › ${esc((p.data ? p.data + " " : "") + p.nome)}</p>` : ""}
+    ${postado ? "" : campoDia(dia, it && it.nota)}${acoes(postado ? "" : (it ? "Salvar" : "Pôr no cronograma"))}</form>`);
 }
-dlg.addEventListener("close", () => {
-  const f = dlg.querySelector("form"), v = dlg.returnValue; if (!f || !v || v === "fechar") return;
-  const id = f.dataset.item, pid = f.dataset.peca, fd = new FormData(f);
+function abrirModelo(k) {
+  const t = temaDe(k);
+  mostrar(`<form class="jan" method="dialog" data-f="modelo" data-k="${k}">
+    <h2>Plano de ${TODO[k]}</h2>
+    <label>Tema do dia<input name="tema" required maxlength="60" value="${esc(t.tema)}"></label>
+    <fieldset class="cores"><legend>Cor do dia</legend>${PALETA.map(([c, n]) => `<label title="${n}"><input type="radio" name="cor" value="${c}"${c === t.cor ? " checked" : ""}><i style="background:${c}"></i><span class="so-leitor">${n}</span></label>`).join("")}</fieldset>
+    <label>O que postar neste dia (uma linha para cada coisa)<textarea name="sug" rows="4" maxlength="400">${esc(t.sug.join("\n"))}</textarea></label>
+    <div class="acoes"><button class="botao forte" value="salvar">Salvar</button>${t.mudou ? `<button class="botao" value="padrao" formnovalidate>Voltar ao plano original</button>` : ""}<button class="botao" value="fechar" formnovalidate>Fechar</button></div></form>`);
+}
+function soltarBlob() { if (blobAberto) { URL.revokeObjectURL(blobAberto); blobAberto = ""; } }
+function fechar() { const v = dlg.querySelector("video"); if (v) v.pause(); if (dlg.open) dlg.close(); soltarBlob(); }
+dlg.addEventListener("cancel", soltarBlob);
+// O botão apertado decide o que fazer; não depende do aviso de "fechou" do navegador, que pode atrasar.
+dlg.addEventListener("submit", e => {
+  e.preventDefault();
+  const f = e.target, v = e.submitter ? e.submitter.value : "salvar";
+  const fd = new FormData(f), tipo = f.dataset.f, id = f.dataset.item;
+  fechar();
+  if (v === "fechar") return;
+  if (tipo === "modelo") {
+    const m = { ...S.modelo }; delete m.id;
+    if (v === "padrao") delete m["d" + f.dataset.k]; else m["d" + f.dataset.k] = { tema: (fd.get("tema") || "").trim(), cor: fd.get("cor") || "", sug: (fd.get("sug") || "").trim() };
+    return B.salvarModelo(m);
+  }
   if (v === "tirar") return id && B.apagar(id);
   const data = fd.get("data"); if (!data) return;
-  if (pid) return marcarPeca(pid, data, (fd.get("nota") || "").trim());
-  const velho = S.itens.find(i => i.id === id);
-  B.salvar({ id: id || novoId(), peca: "", titulo: (fd.get("titulo") || "").trim(), tipo: fd.get("tipo") || "Outro", data, nota: (fd.get("nota") || "").trim(), em: velho ? velho.em : Date.now(), por: S.user.nome });
+  const nota = (fd.get("nota") || "").trim();
+  if (tipo === "peca") return marcarPeca(f.dataset.peca, data, nota);
+  const velho = S.itens.find(i => i.id === id), base = { id: id || novoId(), peca: "", titulo: (fd.get("titulo") || "").trim(), data, nota, em: velho ? velho.em : Date.now(), por: S.user.nome };
+  if (fd.get("kind") === "comp") gravar({ ...base, cat: "comp", tipo: "", hora: fd.get("hora") || "", repete: !!fd.get("repete") });
+  else gravar({ ...base, cat: "post", tipo: fd.get("tipo") || "Outro" });
 });
-dlg.addEventListener("click", e => { if (e.target === dlg) dlg.close("fechar"); });
+dlg.addEventListener("change", e => { if (e.target.name === "kind") e.target.form.dataset.kind = e.target.value; });
+dlg.addEventListener("click", e => {
+  if (e.target === dlg) return fechar();
+  const b = e.target.closest("[data-p]"); if (!b) return;
+  const p = peca(b.dataset.p), caixa = b.parentElement; caixa.innerHTML = `<p class="onde">Carregando…</p>`;
+  B.previa(p).then(r => {
+    if (r.video) { blobAberto = r.video; caixa.innerHTML = `<video src="${r.video}" controls playsinline autoplay></video><p class="onde">Prévia leve, com imagem reduzida. O arquivo original está na pasta.</p>`; }
+    else caixa.innerHTML = `<div class="tira">${r.imgs.map((s, i) => `<img src="${s}" alt="Arte ${i + 1}">`).join("")}</div>`;
+  }).catch(() => { caixa.innerHTML = `<p class="onde">Não consegui carregar a prévia agora.</p>`; });
+});
 
 /* ---------- cliques, busca e arrastar ---------- */
 document.addEventListener("click", e => {
@@ -263,7 +353,10 @@ document.addEventListener("click", e => {
   if (a === "peca") return abrir({ peca: b.dataset.id });
   if (a === "item") return abrir({ item: b.dataset.id });
   if (a === "anotar") return abrir({ dia: b.dataset.dia });
+  if (a === "modelo") return abrirModelo(Number(b.dataset.k));
   if (a === "vista") S.vista = v;
+  else if (a === "filtro") S.filtro = v;
+  else if (a === "plano") S.plano = !S.plano;
   else if (a === "aba") S.aba = v;
   else if (a === "sit") S.sit = v;
   else if (a === "tipo") S.tipo = v;
@@ -273,7 +366,7 @@ document.addEventListener("click", e => {
     const s = a === "vai" ? 1 : -1;
     if (S.vista === "semana") S.ref = soma(S.ref, 7 * s); else { const d = deIso(S.ref); S.ref = iso(new Date(d.getFullYear(), d.getMonth() + s, 1)); }
   } else return;
-  desenhar();
+  guardarUi(); desenhar();
 });
 document.addEventListener("submit", e => { const f = e.target; if (f.dataset.f === "codigo") { e.preventDefault(); B.codigo(new FormData(f).get("codigo").trim()); } });
 document.addEventListener("input", e => { if (e.target.classList.contains("busca")) { S.busca = e.target.value; desenhar(); } });
@@ -281,12 +374,16 @@ document.addEventListener("input", e => { if (e.target.classList.contains("busca
 let carga = "";
 const alvoDe = el => el.closest && el.closest("[data-dia], [data-solta]");
 const limpar = () => document.querySelectorAll(".alvo").forEach(x => x.classList.remove("alvo"));
-document.addEventListener("dragstart", e => { const c = e.target.closest && e.target.closest("[data-arr]"); if (!c) return; carga = c.dataset.arr; e.dataTransfer.setData("text/plain", carga); e.dataTransfer.effectAllowed = "move"; });
+document.addEventListener("dragstart", e => {
+  const c = e.target.closest && e.target.closest("[data-arr]"); if (!c) return;
+  carga = c.dataset.arr; e.dataTransfer.setData("text/plain", carga); e.dataTransfer.effectAllowed = "move";
+  document.body.classList.add("arrastando"); c.classList.add("indo");
+});
 document.addEventListener("dragover", e => { const al = carga && alvoDe(e.target); if (!al) return; if (al.dataset.solta && !carga.startsWith("item:")) return; e.preventDefault(); if (!al.classList.contains("alvo")) { limpar(); al.classList.add("alvo"); } });
-document.addEventListener("drop", e => { const al = carga && alvoDe(e.target); limpar(); if (!al) return; e.preventDefault(); const c = carga; carga = ""; soltar(c, al.dataset.dia || ""); });
-document.addEventListener("dragend", () => { carga = ""; limpar(); });
+document.addEventListener("drop", e => { const al = carga && alvoDe(e.target); limpar(); document.body.classList.remove("arrastando"); if (!al) return; e.preventDefault(); const c = carga; carga = ""; soltar(c, al.dataset.dia || ""); });
+document.addEventListener("dragend", () => { carga = ""; limpar(); document.body.classList.remove("arrastando"); document.querySelectorAll(".indo").forEach(x => x.classList.remove("indo")); });
 
-window.__crono = { S, soltar };   // usado só nos testes
+window.__crono = { S, soltar, desenhar, fechar };   // usado só nos testes
 B = TESTE ? local() : nuvem();
 B.iniciar();
 })();
