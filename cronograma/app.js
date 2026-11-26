@@ -6,13 +6,13 @@
 
 // Plano padrão de cada dia da semana (0 = domingo). Cada dia pode ser mudado no site (fica em planoItens/_modelo).
 const PADRAO = [
-  { cor: "#2F5D50", tema: "Humor para o público geral", sug: ["Reel gravado: “Trend da terapia”", "Stories: bastidores da semana"] },
+  { cor: "#2F5D50", tema: "Conteúdos quentes", sug: ["Reel com chance de viralizar: casal, humor, trend", "Stories: bastidores da semana"] },
   { cor: "#6E1E2B", tema: "Prática clínica", sug: ["Reel animado: “O que você faria?”", "Stories: intervisão (foto, reflexões e link)"] },
   { cor: "#1E3F4F", tema: "Ciência e PBE", sug: ["Reel animado: “Parabéns, você descobriu o X”", "Feed: carrossel do básico da PBE", "Stories: grupo de estudo"] },
-  { cor: "#A9502E", tema: "Literatura e cinema", sug: ["Reel animado: “Cena de livro/filme”", "Feed: recomendação do Clube do Livro", "Stories: Revista Crivo"] },
-  { cor: "#4B2A4F", tema: "Técnicas da TCC", sug: ["Reel animado: “Série Pensamento Automático”", "Stories: caixinha de perguntas"] },
-  { cor: "#8A6416", tema: "Saúde mental para todos", sug: ["Reel animado: “Parabéns, você descobriu o X”", "Stories: agenda da próxima semana"] },
-  { cor: "#2F5D50", tema: "Humor para o público geral", sug: ["Reel gravado: “Esquete de comédia”", "Stories: enquete ou quiz"] }
+  { cor: "#A9502E", tema: "Literatura, cinema e artes", sug: ["Reel animado: “Cena de livro/filme”", "Feed: recomendação do Clube do Livro", "Conhecimentos gerais", "Stories: Revista Crivo"] },
+  { cor: "#6E1E2B", tema: "Prática clínica", sug: ["Reel animado: “Série Pensamento Automático”", "Stories: caixinha de perguntas"] },
+  { cor: "#8A6416", tema: "Saúde mental para todos", sug: ["Reel para o público geral, para chamar atenção", "Stories: agenda da próxima semana"] },
+  { cor: "#2F5D50", tema: "Conteúdos quentes", sug: ["Reel com chance de viralizar: casal, humor, esquete", "Stories: enquete ou quiz"] }
 ];
 const PALETA = [["#6E1E2B", "vinho"], ["#1E3F4F", "petróleo"], ["#A9502E", "terracota"], ["#4B2A4F", "ameixa"], ["#8A6416", "ouro"], ["#2F5D50", "verde"]];
 const DSEM = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
@@ -160,10 +160,10 @@ function nuvem() {
 
 /* ---------- ações ---------- */
 function gravar(it) { S.novo = it.id; if (it.cat !== "comp" && S.filtro === "comp") S.filtro = "tudo"; if (it.cat === "comp" && S.filtro === "posts") S.filtro = "tudo"; B.salvar(it); }
-function marcarPeca(id, dia, nota, apr) {
+function marcarPeca(id, dia, nota) {
   const velho = itemDaPeca(id), p = peca(id);
   gravar({ id: velho ? velho.id : novoId(), cat: "post", peca: id, titulo: p ? p.nome : (velho ? velho.titulo : ""), tipo: p ? TIPO1[p.tipo] : (velho ? velho.tipo : ""),
-    data: dia, nota: nota != null ? nota : (velho ? velho.nota || "" : ""), aprovado: apr != null ? apr : !!(velho && velho.aprovado), em: velho ? velho.em : Date.now(), por: S.user.nome });
+    data: dia, nota: nota != null ? nota : (velho ? velho.nota || "" : ""), em: velho ? velho.em : Date.now(), por: S.user.nome });
 }
 function soltar(carga, dia) {
   const [tipo, id] = carga.split(":");
@@ -176,16 +176,15 @@ function soltar(carga, dia) {
 function cartao(it) {
   const novo = it.id && it.id === S.novo ? " novo" : "";
   if (it.cat === "comp") {
-    return `<div class="item comp${novo}" draggable="true" data-arr="item:${esc(it.id)}"><button class="abre" data-a="item" data-id="${esc(it.id)}">
-      <b class="tp">Compromisso${it.hora ? ` <span class="hora">${horaCurta(it.hora)}</span>` : ""}</b><span class="nm">${esc(it.titulo)}</span>${it.repete ? `<small>Toda semana</small>` : ""}${it.nota ? `<em>${esc(it.nota)}</em>` : ""}</button></div>`;
+    return `<button class="item comp${novo}" data-a="item" data-id="${esc(it.id)}" draggable="true" data-arr="item:${esc(it.id)}">
+      <b>${it.hora ? `<span class="hora">${horaCurta(it.hora)}</span> ` : ""}${esc(it.titulo)}</b><small>Compromisso${it.repete ? ", toda semana" : ""}</small>${it.nota ? `<em>${esc(it.nota)}</em>` : ""}</button>`;
   }
   const p = it.peca ? peca(it.peca) : null, st = it.peca ? sitDe(p) : { curto: "anotação", cls: "s-nota" };
-  const nome = p ? p.nome : it.titulo, tipo = (p ? TIPO1[p.tipo] : it.tipo) || "Post", postado = p && p.sit === "Postados";
+  const nome = p ? p.nome : it.titulo, tipo = p ? TIPO1[p.tipo] : it.tipo, postado = p && p.sit === "Postados";
   const arr = it.fixo ? "" : ` draggable="true" data-arr="item:${esc(it.id)}"`;
   const abre = it.fixo ? `data-a="peca" data-id="${esc(it.peca)}"` : `data-a="item" data-id="${esc(it.id)}"`;
-  const caixa = it.fixo || postado ? "" : `<label class="apr" title="Aprovado para postar"><input type="checkbox" data-apr="${esc(it.id)}"${it.aprovado ? " checked" : ""}><span class="so-leitor">Aprovado para postar: ${esc(nome)}</span></label>`;
-  return `<div class="item ${st.cls}${novo}"${arr}><button class="abre" ${abre}><b class="tp">${postado ? `<span class="ok" title="Postado">✓</span> ` : ""}${esc(tipo === "Outro" ? "Anotação" : tipo)}</b><span class="nm">${esc(nome)}</span>
-    <small><i class="pt"></i>${esc(st.curto)}</small>${it.nota ? `<em>${esc(it.nota)}</em>` : ""}</button>${caixa}</div>`;
+  return `<button class="item ${st.cls}${novo}" ${abre}${arr}><b>${postado ? `<span class="ok" title="Postado">✓</span> ` : ""}${esc(nome)}</b>
+    <small><i class="pt"></i>${esc((tipo ? tipo + ", " : "") + st.curto.toLowerCase())}</small>${it.nota ? `<em>${esc(it.nota)}</em>` : ""}</button>`;
 }
 function semana() {
   const ini = domingoDe(S.ref), hoje = hojeIso();
@@ -204,7 +203,7 @@ function semana() {
 function mes() {
   const r = deIso(S.ref), m = r.getMonth(), ini = domingoDe(iso(new Date(r.getFullYear(), m, 1))), hoje = hojeIso();
   const fim = new Date(r.getFullYear(), m + 1, 0), linhas = Math.ceil((new Date(r.getFullYear(), m, 1).getDay() + fim.getDate()) / 7);
-  let h = `<div class="mes">` + DSEM.map((n, k) => `<div class="dsem" style="--k:${temaDe(k).cor}">${n}</div>`).join("");
+  let h = `<div class="mes">` + DSEM.map((n, k) => { const t = temaDe(k); return `<div class="dsem" style="--k:${t.cor}"><b>${n}</b><span>${esc(t.tema)}</span></div>`; }).join("");
   for (let k = 0; k < linhas * 7; k++) {
     const d = soma(ini, k), dt = deIso(d), fora = dt.getMonth() !== m;
     h += `<div class="cel${fora ? " fora" : ""}${d === hoje ? " hoje" : ""}" style="--k:${temaDe(dt.getDay()).cor}" data-dia="${d}">
@@ -272,7 +271,6 @@ function desenhar() {
 /* ---------- janelas ---------- */
 let blobAberto = "";
 function mostrar(html) { soltarBlob(); if (dlg.open) dlg.close(); dlg.innerHTML = html; dlg.showModal(); }
-const campoApr = it => `<label class="marca-linha so-post"><input type="checkbox" name="aprovado"${it && it.aprovado ? " checked" : ""}> Aprovado para postar</label>`;
 const campoDia = (dia, nota) => `<label>Dia<input type="date" name="data" required value="${dia}"></label>
   <label>Anotação (opcional)<input name="nota" maxlength="140" value="${esc(nota || "")}" placeholder="Ex.: postar às 18h"></label>`;
 function abrir(o) {   // o = { peca } | { item } | { dia } (anotação nova)
@@ -291,7 +289,7 @@ function abrir(o) {   // o = { peca } | { item } | { dia } (anotação nova)
       <label class="so-post">Tipo<select name="tipo">${TIPOS_LIVRES.map(t => `<option${it && it.tipo === t ? " selected" : ""}>${t}</option>`).join("")}</select></label>
       <label class="so-comp">Horário (opcional)<input type="time" name="hora" value="${esc(it ? it.hora || "" : "")}"></label>
       <label class="so-comp marca-linha"><input type="checkbox" name="repete"${it && it.repete ? " checked" : ""}> Repete toda semana, a partir deste dia</label>
-      ${campoDia(dia, it && it.nota)}${campoApr(it)}${acoes(it ? "Salvar" : "Pôr no cronograma")}</form>`);
+      ${campoDia(dia, it && it.nota)}${acoes(it ? "Salvar" : "Pôr no cronograma")}</form>`);
   }
   const st = sitDe(p), postado = p && p.sit === "Postados";
   const ver = p && p.pvN ? `<div class="previa"><button type="button" class="botao" data-p="${esc(p.id)}">${p.pvT === "video" ? "Ver o vídeo aqui" : "Ver as artes aqui"}</button></div>` : "";
@@ -301,7 +299,7 @@ function abrir(o) {   // o = { peca } | { item } | { dia } (anotação nova)
       <p>${esc(p ? falta(p) : "Ela pode ter mudado de nome no OneDrive.")}</p></div></div>
     ${ver}
     ${p ? `<p class="onde">Pasta: 2 - Posts › Instagram › ${esc(p.sit)} › ${esc(p.tipo)} › ${esc((p.data ? p.data + " " : "") + p.nome)}</p>` : ""}
-    ${postado ? "" : campoDia(dia, it && it.nota) + campoApr(it)}${acoes(postado ? "" : (it ? "Salvar" : "Pôr no cronograma"))}</form>`);
+    ${postado ? "" : campoDia(dia, it && it.nota)}${acoes(postado ? "" : (it ? "Salvar" : "Pôr no cronograma"))}</form>`);
 }
 function abrirModelo(k) {
   const t = temaDe(k);
@@ -330,10 +328,10 @@ dlg.addEventListener("submit", e => {
   if (v === "tirar") return id && B.apagar(id);
   const data = fd.get("data"); if (!data) return;
   const nota = (fd.get("nota") || "").trim();
-  if (tipo === "peca") return marcarPeca(f.dataset.peca, data, nota, !!fd.get("aprovado"));
+  if (tipo === "peca") return marcarPeca(f.dataset.peca, data, nota);
   const velho = S.itens.find(i => i.id === id), base = { id: id || novoId(), peca: "", titulo: (fd.get("titulo") || "").trim(), data, nota, em: velho ? velho.em : Date.now(), por: S.user.nome };
   if (fd.get("kind") === "comp") gravar({ ...base, cat: "comp", tipo: "", hora: fd.get("hora") || "", repete: !!fd.get("repete") });
-  else gravar({ ...base, cat: "post", tipo: fd.get("tipo") || "Outro", aprovado: !!fd.get("aprovado") });
+  else gravar({ ...base, cat: "post", tipo: fd.get("tipo") || "Outro" });
 });
 dlg.addEventListener("change", e => { if (e.target.name === "kind") e.target.form.dataset.kind = e.target.value; });
 dlg.addEventListener("click", e => {
@@ -369,11 +367,6 @@ document.addEventListener("click", e => {
     if (S.vista === "semana") S.ref = soma(S.ref, 7 * s); else { const d = deIso(S.ref); S.ref = iso(new Date(d.getFullYear(), d.getMonth() + s, 1)); }
   } else return;
   guardarUi(); desenhar();
-});
-// A caixinha do cartão marca ou desmarca "aprovado para postar" na hora, sem abrir a janela.
-document.addEventListener("change", e => {
-  const id = e.target.dataset && e.target.dataset.apr; if (!id) return;
-  const it = S.itens.find(i => i.id === id); if (it) B.salvar({ ...it, aprovado: e.target.checked, por: S.user.nome });
 });
 document.addEventListener("submit", e => { const f = e.target; if (f.dataset.f === "codigo") { e.preventDefault(); B.codigo(new FormData(f).get("codigo").trim()); } });
 document.addEventListener("input", e => { if (e.target.classList.contains("busca")) { S.busca = e.target.value; desenhar(); } });
