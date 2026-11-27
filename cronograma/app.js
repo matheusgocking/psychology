@@ -25,7 +25,7 @@ const SITS = [
   { k: "Ideias", rot: "Só roteiro", curto: "Só roteiro", cls: "s-ideia" },
   { k: "Postados", rot: "Postados", curto: "Postado", cls: "s-postado" }
 ];
-const TIPO1 = { Reels: "Reel", "Carrosséis": "Carrossel", Stories: "Stories" };
+const TIPO1 = { Reels: "Reel", "Carrosséis": "Carrossel", Posts: "Post", Stories: "Stories" };   // Posts: feed com 1 ou 2 slides
 const TIPOS_LIVRES = ["Reel", "Carrossel", "Post", "Stories", "Outro"];
 
 const TESTE = location.protocol === "file:" || /^(localhost|127\.0\.0\.1)$/.test(location.hostname) || /[?&]teste\b/.test(location.search);
@@ -48,7 +48,9 @@ function esc(t) { return String(t == null ? "" : t).replace(/[&<>"']/g, c => ({ 
 function novoId() { return "i" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
 /* ---------- leitura do estado ---------- */
-const peca = id => S.pecas.find(p => p.id === id);
+const rots = () => S.itens.filter(i => i.cat === "roteiro").map(i => ({ id: "rot-" + i.id, rid: i.id, nome: i.titulo, tipo: TIPO1[i.tipo] ? i.tipo : "Reels",
+  sit: "Ideias", data: "", roteiro: true, doSite: true }));
+const peca = id => S.pecas.find(p => p.id === id) || rots().find(p => p.id === id);
 const itemDaPeca = id => S.itens.find(i => i.peca === id);
 function temaDe(k) {
   const m = S.modelo && S.modelo["d" + k], p = PADRAO[k];
@@ -60,6 +62,7 @@ function sitDe(p) {
 }
 function falta(p) {
   if (!p) return "";
+  if (p.doSite) return "Roteiro escrito aqui no site.";
   if (p.sit === "Postados") return p.data ? "Saiu em " + diaMes(p.data) + "." : "";
   const f = [];
   if (p.tipo === "Reels") { if (!p.video) f.push("vídeo"); if (!p.capa) f.push("capa"); }
@@ -74,7 +77,7 @@ function doDia(d) {
   if (S.filtro !== "posts") out.push(...S.itens.filter(i => i.cat === "comp" && ocorre(i, d)).sort((a, b) => (a.hora || "99").localeCompare(b.hora || "99")));
   if (S.filtro !== "comp") {
     out.push(...S.pecas.filter(p => p.sit === "Postados" && p.data === d && !itemDaPeca(p.id)).map(p => ({ id: "", peca: p.id, data: d, fixo: true })));
-    out.push(...S.itens.filter(i => i.cat !== "comp" && i.data === d).sort((a, b) => (a.em || 0) - (b.em || 0)));
+    out.push(...S.itens.filter(i => i.cat !== "comp" && i.cat !== "roteiro" && ocorre(i, d)).sort((a, b) => (a.em || 0) - (b.em || 0)));
   }
   return out;
 }
@@ -184,9 +187,9 @@ function cartao(it) {
   const arr = it.fixo ? "" : ` draggable="true" data-arr="item:${esc(it.id)}"`;
   const abre = it.fixo ? `data-a="peca" data-id="${esc(it.peca)}"` : `data-a="item" data-id="${esc(it.id)}"`;
   // Só o que ainda vai sair tem a caixinha de "aprovado para postar"; o postado fica em verde.
-  const caixa = it.fixo || postado ? "" : `<label class="apr" title="Aprovado para postar"><input type="checkbox" data-apr="${esc(it.id)}"${it.aprovado ? " checked" : ""}><span class="so-leitor">Aprovado para postar: ${esc(nome)}</span></label>`;
+  const caixa = it.fixo || postado || it.repete ? "" : `<label class="apr" title="Aprovado para postar"><input type="checkbox" data-apr="${esc(it.id)}"${it.aprovado ? " checked" : ""}><span class="so-leitor">Aprovado para postar: ${esc(nome)}</span></label>`;
   return `<div class="item ${st.cls}${novo}"${arr}><button class="abre" ${abre}><b>${postado ? `<span class="ok" title="Postado">✓</span> ` : ""}${esc(nome)}</b>
-    <small><i class="pt"></i>${esc((tipo ? tipo + ", " : "") + st.curto.toLowerCase())}</small>${it.nota ? `<em>${esc(it.nota)}</em>` : ""}</button>${caixa}</div>`;
+    <small><i class="pt"></i>${esc((tipo ? tipo + ", " : "") + st.curto.toLowerCase() + (it.repete ? ", toda semana" : ""))}</small>${it.nota ? `<em>${esc(it.nota)}</em>` : ""}</button>${caixa}</div>`;
 }
 function semana() {
   const ini = domingoDe(S.ref), hoje = hojeIso();
@@ -218,8 +221,9 @@ function mes() {
 }
 function acervo() {
   const q = S.busca.trim().toLowerCase();
-  const conta = k => S.pecas.filter(p => p.sit === k).length;
-  let lista = S.pecas.filter(p => p.sit === S.sit && (!S.tipo || p.tipo === S.tipo) && (!q || p.nome.toLowerCase().includes(q)));
+  const todas = S.pecas.concat(rots());
+  const conta = k => todas.filter(p => p.sit === k).length;
+  let lista = todas.filter(p => p.sit === S.sit && (!S.tipo || p.tipo === S.tipo) && (!q || p.nome.toLowerCase().includes(q)));
   if (S.sit === "Postados") lista.sort((a, b) => (b.data || "").localeCompare(a.data || ""));
   else lista.sort((a, b) => (itemDaPeca(a.id) ? 1 : 0) - (itemDaPeca(b.id) ? 1 : 0) || a.nome.localeCompare(b.nome, "pt"));
   const linhas = lista.map(p => {
@@ -229,13 +233,13 @@ function acervo() {
       <span><b>${post ? `<span class="ok">✓</span> ` : ""}${esc(p.nome)}</b><small>${it && !post ? "Marcado para " + porExtenso(it.data) : esc(TIPO1[p.tipo]) + ". " + esc(falta(p))}</small></span></button>`;
   }).join("");
   return `<aside class="acervo" data-solta="acervo">
-    <h2>O que temos</h2>
+    <div class="cabac"><h2>O que temos</h2><button class="botao peq" data-a="roteiro" title="Escrever um roteiro novo aqui no site">Escrever roteiro</button></div>
     <label class="procura"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
       <input class="busca" type="search" placeholder="Procurar pelo nome…" value="${esc(S.busca)}" aria-label="Procurar peça pelo nome"></label>
     <div class="grupo"><span class="rot">Situação</span>
       <div class="filtros">${SITS.map(s => `<button data-a="sit" data-v="${esc(s.k)}" aria-pressed="${S.sit === s.k}">${s.rot} <span>${conta(s.k)}</span></button>`).join("")}</div></div>
     <div class="grupo"><span class="rot">Tipo de post</span>
-      <div class="filtros tipos">${["", "Reels", "Carrosséis", "Stories"].map(t => `<button data-a="tipo" data-v="${esc(t)}" aria-pressed="${S.tipo === t}">${t || "Tudo"}</button>`).join("")}</div></div>
+      <div class="filtros tipos">${["", "Reels", "Carrosséis", "Posts", "Stories"].map(t => `<button data-a="tipo" data-v="${esc(t)}" aria-pressed="${S.tipo === t}">${t || "Tudo"}</button>`).join("")}</div></div>
     <div id="pecas">${linhas || `<p class="vazio">${S.pecas.length ? "Nenhuma peça aqui com esse filtro." : "A lista das pastas ainda não chegou. Ela vem do computador do Matheus."}</p>`}</div>
   </aside>`;
 }
@@ -282,6 +286,7 @@ const campoDia = (dia, nota) => `<label>Dia<input type="date" name="data" requir
 function abrir(o) {   // o = { peca } | { item } | { dia } (anotação nova)
   const it = o.item ? S.itens.find(i => i.id === o.item) : (o.peca ? itemDaPeca(o.peca) : null);
   const p = o.peca ? peca(o.peca) : (it && it.peca ? peca(it.peca) : null);
+  if (p && p.doSite) return abrirRoteiro(p.rid);
   const livre = !p && !(it && it.peca);
   const dia = it ? it.data : (o.dia || (S.vista === "semana" ? domingoDe(S.ref) : hojeIso()));
   const acoes = (salvar) => `<div class="acoes">${salvar ? `<button class="botao forte" value="salvar">${salvar}</button>` : ""}
@@ -294,7 +299,7 @@ function abrir(o) {   // o = { peca } | { item } | { dia } (anotação nova)
       <label>Nome<input name="titulo" required maxlength="120" value="${esc(it ? it.titulo : "")}" placeholder="Ex.: caixinha de perguntas, intervisão"></label>
       <label class="so-post">Tipo<select name="tipo">${TIPOS_LIVRES.map(t => `<option${it && it.tipo === t ? " selected" : ""}>${t}</option>`).join("")}</select></label>
       <label class="so-comp">Horário (opcional)<input type="time" name="hora" value="${esc(it ? it.hora || "" : "")}"></label>
-      <label class="so-comp marca-linha"><input type="checkbox" name="repete"${it && it.repete ? " checked" : ""}> Repete toda semana, a partir deste dia</label>
+      <label class="marca-linha"><input type="checkbox" name="repete"${it && it.repete ? " checked" : ""}> Repete toda semana, a partir deste dia</label>
       ${campoDia(dia, it && it.nota)}${campoApr(it)}${acoes(it ? "Salvar" : "Pôr no cronograma")}</form>`);
   }
   const st = sitDe(p), postado = p && p.sit === "Postados";
@@ -306,6 +311,17 @@ function abrir(o) {   // o = { peca } | { item } | { dia } (anotação nova)
     ${ver}
     ${p ? `<p class="onde">Pasta: 2 - Posts › Instagram › ${esc(p.sit)} › ${esc(p.tipo)} › ${esc((p.data ? p.data + " " : "") + p.nome)}</p>` : ""}
     ${postado ? "" : campoDia(dia, it && it.nota) + campoApr(it)}${acoes(postado ? "" : (it ? "Salvar" : "Pôr no cronograma"))}</form>`);
+}
+function abrirRoteiro(rid) {
+  const r = rid ? S.itens.find(i => i.id === rid) : null, ag = r ? itemDaPeca("rot-" + r.id) : null;
+  mostrar(`<form class="jan larga" method="dialog" data-f="roteiro" data-item="${esc(r ? r.id : "")}">
+    <h2>${r ? "Roteiro" : "Escrever roteiro"}</h2>
+    <label>Nome do post<input name="titulo" required maxlength="120" value="${esc(r ? r.titulo : "")}" placeholder="Ex.: O que você faria - Fila do banco"></label>
+    <label>Tipo<select name="tipo">${Object.keys(TIPO1).map(t => `<option value="${t}"${r && r.tipo === t ? " selected" : ""}>${TIPO1[t]}</option>`).join("")}</select></label>
+    <label>Roteiro<textarea name="texto" rows="12" maxlength="20000" placeholder="As falas, as cenas ou o texto de cada slide.">${esc(r ? r.texto : "")}</textarea></label>
+    <label>Dia para sair (opcional)<input type="date" name="data" value="${ag ? ag.data : ""}"></label>
+    <p class="onde">${r && r.por ? "Escrito por " + esc(r.por) + ". " : ""}O roteiro fica guardado no site, em Só roteiro. Ele ainda não vira pasta no OneDrive.</p>
+    <div class="acoes"><button class="botao forte" value="salvar">Salvar roteiro</button>${r ? `<button class="botao" value="apagar" formnovalidate>Apagar roteiro</button>` : ""}<button class="botao" value="fechar" formnovalidate>Fechar</button></div></form>`);
 }
 function abrirModelo(k) {
   const t = temaDe(k);
@@ -331,13 +347,22 @@ dlg.addEventListener("submit", e => {
     if (v === "padrao") delete m["d" + f.dataset.k]; else m["d" + f.dataset.k] = { tema: (fd.get("tema") || "").trim(), cor: fd.get("cor") || "", sug: (fd.get("sug") || "").trim() };
     return B.salvarModelo(m);
   }
+  if (tipo === "roteiro") {
+    const ag = id ? itemDaPeca("rot-" + id) : null;
+    if (v === "apagar") { if (!confirm("Apagar este roteiro? Não dá para desfazer.")) return; if (ag) B.apagar(ag.id); return B.apagar(id); }
+    const velho = S.itens.find(i => i.id === id), rid = id || novoId(), dia = fd.get("data"), titulo = (fd.get("titulo") || "").trim(), tp = fd.get("tipo");
+    B.salvar({ id: rid, cat: "roteiro", titulo, tipo: tp, texto: fd.get("texto") || "", em: velho ? velho.em : Date.now(), por: velho ? velho.por : S.user.nome, mudou: Date.now() });
+    if (dia) gravar({ id: ag ? ag.id : novoId(), cat: "post", peca: "rot-" + rid, titulo, tipo: TIPO1[tp], data: dia, nota: ag ? ag.nota || "" : "", aprovado: !!(ag && ag.aprovado), em: ag ? ag.em : Date.now(), por: S.user.nome });
+    else if (ag) B.apagar(ag.id);
+    S.sit = "Ideias"; S.tipo = ""; return desenhar();
+  }
   if (v === "tirar") return id && B.apagar(id);
   const data = fd.get("data"); if (!data) return;
   const nota = (fd.get("nota") || "").trim();
   if (tipo === "peca") return marcarPeca(f.dataset.peca, data, nota, !!fd.get("aprovado"));
   const velho = S.itens.find(i => i.id === id), base = { id: id || novoId(), peca: "", titulo: (fd.get("titulo") || "").trim(), data, nota, em: velho ? velho.em : Date.now(), por: S.user.nome };
   if (fd.get("kind") === "comp") gravar({ ...base, cat: "comp", tipo: "", hora: fd.get("hora") || "", repete: !!fd.get("repete") });
-  else gravar({ ...base, cat: "post", tipo: fd.get("tipo") || "Outro", aprovado: !!fd.get("aprovado") });
+  else gravar({ ...base, cat: "post", tipo: fd.get("tipo") || "Outro", aprovado: !!fd.get("aprovado"), repete: !!fd.get("repete") });
 });
 dlg.addEventListener("change", e => { if (e.target.name === "kind") e.target.form.dataset.kind = e.target.value; });
 dlg.addEventListener("click", e => {
@@ -360,6 +385,7 @@ document.addEventListener("click", e => {
   if (a === "item") return abrir({ item: b.dataset.id });
   if (a === "anotar") return abrir({ dia: b.dataset.dia });
   if (a === "modelo") return abrirModelo(Number(b.dataset.k));
+  if (a === "roteiro") return abrirRoteiro("");
   if (a === "vista") S.vista = v;
   else if (a === "filtro") S.filtro = v;
   else if (a === "plano") S.plano = !S.plano;
